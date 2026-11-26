@@ -1,0 +1,50 @@
+# PortHub build of StS2 Mobile: the upstream release APK plus PortHub's entry activity (imports the game from
+# Internal storage/PortHub/Slay the Spire 2), first-start defaults and the Disclaimer Fit mod. See porthub/.
+# Manual only (plus pushes to porthub/): run it after an upstream release to rebuild on top of it.
+name: PortHub build
+on:
+  workflow_dispatch:
+  push:
+    branches: [porthub]
+    paths: ['porthub/**', '.github/workflows/porthub.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: porthub
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+      - name: Upstream release and apktool
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view -R ModinMobileSTS/Sts2MobileLauncher --json tagName --jq .tagName)
+          echo "UPSTREAM_TAG=$tag" >> "$GITHUB_ENV"
+          gh release download "$tag" -R ModinMobileSTS/Sts2MobileLauncher -p 'sts2-re-*-importer.apk' -O "$RUNNER_TEMP/upstream.apk"
+          gh release download v3.0.3 -R iBotPeaches/Apktool -p apktool_3.0.3.jar -O "$RUNNER_TEMP/apktool.jar"
+      - name: Build
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PORTHUB_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PORTHUB_KEYSTORE_PASSWORD }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/porthub.jks"
+          export PORTHUB_KEYSTORE="$RUNNER_TEMP/porthub.jks"
+          export PORTHUB_KEYSTORE_PASSWORD="$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')"
+          export APKTOOL_JAR="$RUNNER_TEMP/apktool.jar" WORK="$RUNNER_TEMP/work"
+          mkdir -p "$WORK"
+          bash porthub/build.sh "$RUNNER_TEMP/upstream.apk" sts2-mobile-porthub.apk "+$GITHUB_RUN_NUMBER" "+$GITHUB_RUN_NUMBER"
+          rm -f "$PORTHUB_KEYSTORE"
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "porthub-$GITHUB_RUN_NUMBER" sts2-mobile-porthub.apk -R "$GITHUB_REPOSITORY" \
+            --target "$(git rev-parse HEAD)" --latest \
+            --title "StS2 Mobile for PortHub (build $GITHUB_RUN_NUMBER, upstream $UPSTREAM_TAG)" \
+            --notes "StS2 Mobile $UPSTREAM_TAG with PortHub's additions: imports Slay the Spire 2 from Internal storage/PortHub/Slay the Spire 2 (where PortHub copies it) by itself, finishes the welcome setup with its defaults, launches the game directly, and includes the Disclaimer Fit mod. Installs next to the original app as com.megacrit.sts2re.porthub. arm64. Built from $(git rev-parse --short HEAD); the upstream APK is used unchanged apart from that."
