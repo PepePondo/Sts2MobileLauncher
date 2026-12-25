@@ -224,6 +224,7 @@ public class PortHubStart extends Activity {
 		File source = portHubDir();
 		String release = releaseInfo(source);
 		if (!new File(source, "SlayTheSpire2.pck").isFile()) throw new IOException("SlayTheSpire2.pck isn't in " + source);
+		if (payloadReady()) keepSaves();
 		long total = size(source) - size(new File(source, MODS_DIR)) - size(new File(source, MODS_OFF_DIR));
 		File staging = new File(new File(getFilesDir(), "payload_import"), "porthub-" + System.currentTimeMillis());
 		long[] copied = {0};
@@ -261,6 +262,23 @@ public class PortHubStart extends Activity {
 		}
 		if (release != null) prefs().edit().putString("imported_release", release).apply();
 		progress(100, "Done");
+	}
+
+	/**
+	 * Has the launcher copy the saves before another version of the game takes over: a run saved in a beta is dropped by the
+	 * stable version. The player puts them back in the launcher's settings, local save snapshots. Without the copy the import stops,
+	 * and the version that's there stays in use.
+	 */
+	private void keepSaves() throws IOException {
+		progress(0, "Copying your saves…");
+		try {
+			Object snapshots = launcherObject("LocalSaveSnapshotManager");
+			Object made = snapshots.getClass().getMethod("createAutomaticSnapshot", String.class).invoke(snapshots, "before-version-change");
+			Log.i(TAG, made == null ? "no saves to copy before the version change" : "saves copied before the version change");
+		} catch (Exception e) {
+			Throwable cause = e instanceof java.lang.reflect.InvocationTargetException && e.getCause() != null ? e.getCause() : e;
+			throw new IOException("your saves couldn't be copied first (" + cause.getMessage() + ")", e);
+		}
 	}
 
 	private long size(File f) {
